@@ -1,0 +1,910 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+<title>コード伴奏ボード</title>
+<style>
+  :root {
+    --bg: #0e0e0e;
+    --panel: #1a1a1a;
+    --line: #2e2e2e;
+    --accent: #f4f4f4;
+    --text: #ededed;
+    --muted: #8c8c8c;
+    --rootcol: 86px;   /* 左端のコード種類ラベル列の幅 */
+  }
+  * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+  body {
+    margin: 0;
+    font-family: "Segoe UI", "Hiragino Kaku Gothic ProN", "Meiryo", sans-serif;
+    background: linear-gradient(180deg, #161616 0%, var(--bg) 55%);
+    color: var(--text);
+    min-height: 100vh;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    padding: 24px 12px 40px;
+  }
+  h1 {
+    font-size: 1.4rem;
+    margin: 0 0 6px;
+    letter-spacing: 0.16em;
+    font-weight: 600;
+    color: var(--text);
+  }
+  .subtitle {
+    color: var(--muted);
+    font-size: 0.82rem;
+    letter-spacing: 0.06em;
+    margin-bottom: 20px;
+    text-align: center;
+  }
+
+  /* 音色ボタン */
+  .instruments {
+    display: grid;
+    grid-template-columns: repeat(5, 1fr);
+    gap: 1px;
+    max-width: 720px;
+    width: 100%;
+    margin-bottom: 16px;
+    background: var(--line);
+    border: 1px solid var(--line);
+  }
+  .inst-btn {
+    background: var(--panel);
+    border: none;
+    color: var(--muted);
+    padding: 13px 6px;
+    cursor: pointer;
+    font-size: 0.78rem;
+    letter-spacing: 0.03em;
+    transition: background 0.15s ease, color 0.15s ease;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 5px;
+    user-select: none;
+  }
+  .inst-btn .icon { font-size: 1.2rem; filter: grayscale(1) brightness(1.4); }
+  .inst-btn:hover { background: #242424; color: var(--text); }
+  .inst-btn.active { background: var(--accent); color: #0e0e0e; }
+  .inst-btn.active .icon { filter: grayscale(1) brightness(0.4); }
+
+  /* コントロール */
+  .controls {
+    display: flex;
+    align-items: center;
+    gap: 22px;
+    margin-bottom: 18px;
+    flex-wrap: wrap;
+    justify-content: center;
+    background: var(--panel);
+    border: 1px solid var(--line);
+    padding: 12px 22px;
+  }
+  .control { display: flex; align-items: center; gap: 10px; font-size: 0.82rem; color: var(--muted); letter-spacing: 0.04em; }
+  input[type=range] { accent-color: var(--accent); cursor: pointer; }
+  .toggle {
+    background: #2a2a2a; border: 1px solid var(--line); color: var(--text);
+    padding: 6px 16px; cursor: pointer; font-size: 0.8rem; letter-spacing: 0.05em;
+  }
+  .toggle.on { background: var(--accent); color: #0e0e0e; border-color: var(--accent); }
+
+  /* ===== コード盤 ===== */
+  .chordpad {
+    display: grid;
+    gap: 5px;
+    width: 100%;
+    max-width: 880px;
+    margin-bottom: 8px;
+  }
+  /* 上端：ルート音（C, C#, ...）の見出し */
+  .root-head {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 0.92rem;
+    font-weight: 600;
+    color: var(--text);
+    letter-spacing: 0.02em;
+    padding: 2px 0 6px;
+    text-align: center;
+  }
+  .swatch { width: 9px; height: 9px; border-radius: 50%; display: inline-block; flex: 0 0 auto; }
+  /* 左端：コードの種類のラベル */
+  .qual-label {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    padding: 0 8px;
+    font-size: 0.78rem;
+    color: var(--muted);
+    letter-spacing: 0.02em;
+    background: var(--panel);
+    border: 1px solid var(--line);
+    border-radius: 5px;
+    user-select: none;
+  }
+  .qual-label .qname { flex: 1 1 auto; }
+  /* キーボード演奏で今選ばれているコードの種類 */
+  .qual-label.qsel { color: var(--text); border-color: #555; }
+  /* コードのマス */
+  .chord-cell {
+    --c: #f4f4f4;
+    position: relative;
+    min-height: 50px;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 2px;
+    background: #1d1d1d;
+    border: 1px solid var(--line);
+    border-top: 2px solid var(--c);    /* 上辺の色＝コードの種類が一目で分かる */
+    border-radius: 5px;
+    color: var(--text);
+    font-size: 0.86rem;
+    letter-spacing: 0.02em;
+    cursor: pointer;
+    user-select: none;
+    touch-action: manipulation;        /* ダブルタップ拡大を抑えつつ画面スクロールは許可 */
+    transition: background 0.08s, box-shadow 0.08s, transform 0.04s;
+  }
+  .cell-name { line-height: 1; }
+  /* マスに表示する対応キーボードのキー（メジャー段／マイナー段のみ） */
+  .cell-key {
+    font-size: 0.58rem;
+    color: var(--muted);
+    border: 1px solid var(--line);
+    border-radius: 3px;
+    padding: 0 4px;
+    line-height: 1.45;
+    min-width: 14px;
+    text-align: center;
+  }
+  .chord-cell:hover .cell-key,
+  .chord-cell.selected .cell-key,
+  .chord-cell.pressed .cell-key { color: var(--text); border-color: #555; }
+  .chord-cell:hover { background: #262626; }
+  /* 十字キー／クリックで今選ばれているマス */
+  .chord-cell.selected {
+    outline: 2px solid var(--accent);
+    outline-offset: -2px;
+    background: #2a2a2a;
+  }
+  .chord-cell.pressed {
+    background: color-mix(in srgb, var(--c) 22%, #1d1d1d);
+    box-shadow: 0 0 0 1px var(--c), 0 0 14px -2px var(--c);
+    transform: translateY(1px);
+  }
+
+  .hint { color: var(--muted); font-size: 0.78rem; margin-top: 16px; text-align: center; line-height: 1.95; letter-spacing: 0.02em; max-width: 880px; }
+  .hint b { color: var(--text); }
+  .hint .nowrap { white-space: nowrap; }   /* キー表示とその説明が離れて改行されないように */
+  .keycap {
+    display: inline-block; padding: 1px 6px; margin: 0 1px;
+    background: #242424; border: 1px solid var(--line); border-radius: 3px;
+    color: var(--text); font-size: 0.74rem; letter-spacing: 0.08em;
+  }
+
+  /* ===== リズムマシン ===== */
+  .rhythm {
+    width: 100%;
+    max-width: 880px;
+    background: var(--panel);
+    border: 1px solid var(--line);
+    padding: 14px 18px 16px;
+    margin: 6px 0 4px;
+  }
+  .rhythm-top {
+    display: flex;
+    align-items: center;
+    gap: 18px;
+    flex-wrap: wrap;
+    margin-bottom: 14px;
+  }
+  .r-play {
+    background: var(--accent); color: #0e0e0e; border: 1px solid var(--accent);
+    padding: 9px 20px; cursor: pointer; font-size: 0.86rem; font-weight: 600;
+    letter-spacing: 0.04em; border-radius: 4px; min-width: 120px;
+  }
+  .r-play.playing { background: #2a2a2a; color: var(--text); border-color: var(--line); }
+  .r-patterns { display: flex; gap: 1px; background: var(--line); border: 1px solid var(--line); border-radius: 4px; overflow: hidden; }
+  .r-pat {
+    background: #1d1d1d; color: var(--muted); border: none;
+    padding: 8px 14px; cursor: pointer; font-size: 0.78rem; letter-spacing: 0.03em;
+    user-select: none; transition: background 0.15s, color 0.15s;
+  }
+  .r-pat:hover { background: #262626; color: var(--text); }
+  .r-pat.active { background: var(--accent); color: #0e0e0e; }
+  .r-bpm { display: flex; align-items: center; gap: 8px; font-size: 0.82rem; color: var(--muted); }
+  .r-bpm input[type=number] {
+    width: 56px; background: #111; color: var(--text); border: 1px solid var(--line);
+    border-radius: 4px; padding: 5px 6px; font-size: 0.86rem; text-align: center;
+  }
+  .r-bpm input[type=range] { width: 110px; accent-color: var(--accent); }
+  .bpm-step {
+    background: #2a2a2a; color: var(--text); border: 1px solid var(--line);
+    width: 28px; height: 28px; cursor: pointer; font-size: 1rem; border-radius: 4px; line-height: 1;
+  }
+  /* ステップ表示（1小節16個。1拍ごとに4個ずつ区切る） */
+  .steps { display: grid; grid-template-columns: repeat(16, 1fr); gap: 4px; }
+  .step {
+    height: 16px; background: #1a1a1a; border: 1px solid var(--line); border-radius: 3px;
+    transition: background 0.04s, box-shadow 0.04s;
+  }
+  .step.beat { border-color: #454545; }      /* 拍アタマ（4個ごと）を少し明るく */
+  .step.on {
+    background: var(--accent);
+    box-shadow: 0 0 8px -1px var(--accent);
+  }
+  .step.on.fill {              /* フィル（おかず）の小節は金色で光る */
+    background: #c8b88f;
+    box-shadow: 0 0 8px -1px #c8b88f;
+  }
+
+  /* ===== スマホ向け ===== */
+  @media (max-width: 640px) {
+    body { padding: 18px 8px 32px; }
+    h1 { font-size: 1.15rem; }
+    .subtitle { font-size: 0.72rem; margin-bottom: 16px; }
+    .inst-btn { padding: 10px 4px; font-size: 0.66rem; gap: 3px; }
+    .inst-btn .icon { font-size: 1rem; }
+    .controls { gap: 14px; padding: 10px 14px; }
+    .chordpad { gap: 3px; --rootcol: 58px; }
+    .chord-cell { min-height: 46px; font-size: 0.62rem; }
+    .root-head { font-size: 0.7rem; }
+    .qual-label { font-size: 0.58rem; padding: 0 4px; gap: 3px; }
+    .hint { font-size: 0.72rem; }
+    .rhythm { padding: 12px 12px 14px; }
+    .rhythm-top { gap: 12px; }
+    .r-play { min-width: 104px; padding: 8px 14px; }
+    .r-bpm input[type=range] { width: 80px; }
+    .step { height: 13px; }
+  }
+</style>
+</head>
+<body>
+  <h1>コード伴奏ボード（リズムマシン搭載）</h1>
+  <div class="subtitle">ボタンを押すだけで「コード（和音）」が鳴ります。</div>
+
+  <div class="instruments" id="instruments"></div>
+
+  <div class="controls">
+    <div class="control">
+      <span>音量</span>
+      <input type="range" id="volume" min="0" max="100" value="60">
+    </div>
+    <div class="control">
+      <span>コードを保持</span>
+      <button class="toggle" id="latchToggle">OFF</button>
+    </div>
+  </div>
+
+  <div class="chordpad" id="chordpad"></div>
+
+  <!-- ===== リズムマシン ===== -->
+  <div class="rhythm">
+    <div class="rhythm-top">
+      <button id="rhythmToggle" class="r-play">▶ スタート</button>
+
+      <div class="r-patterns" id="rPatterns"></div>
+
+      <div class="r-bpm">
+        <span>BPM</span>
+        <button class="bpm-step" id="bpmDown">−</button>
+        <input type="number" id="bpmNum" min="40" max="240" value="100">
+        <button class="bpm-step" id="bpmUp">＋</button>
+        <input type="range" id="bpmRange" min="40" max="240" value="100">
+      </div>
+
+      <div class="control">
+        <span>リズム音量</span>
+        <input type="range" id="drumVol" min="0" max="100" value="70">
+      </div>
+    </div>
+    <div class="steps" id="steps"></div>
+  </div>
+
+  <div class="hint">
+    横が <b>ルート音（C〜B）</b>、縦が <b>コードの種類</b>。<span class="nowrap">マスをクリックすると</span><span class="nowrap">そのコードが鳴り、選択枠が移動します。</span><br>
+    <b>十字キー：</b><span class="nowrap"><span class="keycap">←→</span> でルート音、</span><span class="nowrap"><span class="keycap">↑↓</span> でコードの種類を移動し、</span><span class="nowrap">移動先のコードがその場で鳴ります。</span><br>
+    <b>キーボード演奏：</b><span class="nowrap">数字段 <span class="keycap">1 2 3 … =</span> が <b>メジャー</b>、</span><span class="nowrap">QWERTY段 <span class="keycap">Q W E … ]</span> が <b>マイナー</b></span><span class="nowrap">（左から C〜B）。押すだけで鳴ります。</span><br>
+    <span class="nowrap"><b>dim・aug・sus</b> は十字キー <span class="keycap">↑↓</span> やクリックで選べます。</span><br>
+    <span class="nowrap"><b>コードを保持</b> を ON にすると、</span><span class="nowrap">次のコードを押すまで鳴り続けます（伴奏向け）。</span><br>
+    <b>リズムマシン：</b><span class="nowrap"><span class="keycap">▶ スタート</span> でドラムが鳴ります。</span><span class="nowrap"><b>4／8／16ビート</b>を選び、<b>BPM</b>でテンポ調整。</span><span class="nowrap">4小節に1回フィル（おかず）が入ります。</span><br>
+    <span class="nowrap">上辺の色：<b>メジャー</b>＝白／<b>マイナー</b>＝青／</span><span class="nowrap"><b>dim</b>＝赤／<b>aug</b>＝金／<b>sus4</b>＝緑／<b>sus2</b>＝紫</span><br>
+    （初回はどこかをクリックすると音が鳴り始めます）
+  </div>
+
+<script>
+// ===== 音を鳴らす準備（Web Audio API） =====
+let audioCtx = null;
+let masterGain = null;
+function initAudio() {
+  if (audioCtx) return;
+  audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+  masterGain = audioCtx.createGain();
+  masterGain.gain.value = parseInt(document.getElementById('volume').value) / 100 * 0.4;
+  masterGain.connect(audioCtx.destination);
+}
+
+// ===== 音色（10種類） =====
+const instruments = [
+  { name: "グランドピアノ", icon: "🎹",
+    partials: [{type:'triangle',gain:1,ratio:1},{type:'sine',gain:0.35,ratio:2}],
+    attack:0.005, decay:1.6, sustain:0.0, release:0.4, sustaining:false },
+  { name: "エレピ", icon: "🎵",
+    partials: [{type:'sine',gain:1,ratio:1},{type:'sine',gain:0.5,ratio:3},{type:'sine',gain:0.2,ratio:5}],
+    attack:0.005, decay:1.4, sustain:0.0, release:0.3, sustaining:false },
+  { name: "オルガン", icon: "🎼",
+    partials: [{type:'sine',gain:1,ratio:1},{type:'sine',gain:0.6,ratio:2},{type:'sine',gain:0.4,ratio:3},{type:'sine',gain:0.3,ratio:4}],
+    attack:0.02, decay:0.05, sustain:0.9, release:0.12, sustaining:true },
+  { name: "ストリングス", icon: "🎻",
+    partials: [{type:'sawtooth',gain:0.8,ratio:1},{type:'sawtooth',gain:0.4,ratio:2.01}],
+    attack:0.28, decay:0.2, sustain:0.7, release:0.5, sustaining:true },
+  { name: "シンセパッド", icon: "🎛️",
+    partials: [{type:'square',gain:0.55,ratio:1},{type:'sawtooth',gain:0.3,ratio:1.005}],
+    attack:0.12, decay:0.2, sustain:0.7, release:0.4, sustaining:true },
+  { name: "フルート", icon: "🎶",
+    partials: [{type:'sine',gain:1,ratio:1},{type:'sine',gain:0.15,ratio:2}],
+    attack:0.08, decay:0.1, sustain:0.8, release:0.25, sustaining:true },
+  { name: "ギター", icon: "🎸",
+    partials: [{type:'sawtooth',gain:0.6,ratio:1},{type:'triangle',gain:0.4,ratio:2}],
+    attack:0.005, decay:1.1, sustain:0.0, release:0.3, sustaining:false },
+  { name: "ベル", icon: "🔔",
+    partials: [{type:'sine',gain:1,ratio:1},{type:'sine',gain:0.5,ratio:2.76},{type:'sine',gain:0.25,ratio:5.4}],
+    attack:0.005, decay:2.4, sustain:0.0, release:0.6, sustaining:false },
+  { name: "ブラス", icon: "🎺",
+    partials: [{type:'sawtooth',gain:0.7,ratio:1},{type:'square',gain:0.2,ratio:2}],
+    attack:0.06, decay:0.15, sustain:0.7, release:0.25, sustaining:true },
+  { name: "ハープ", icon: "🪕",
+    partials: [{type:'triangle',gain:1,ratio:1},{type:'sine',gain:0.3,ratio:2}],
+    attack:0.004, decay:1.8, sustain:0.0, release:0.5, sustaining:false },
+];
+let currentInst = 0;
+
+// ===== コードの定義 =====
+// ルート音12種（C3=48 を基準にした中音域）
+const ROOTS = ['C','C#','D','D#','E','F','F#','G','G#','A','A#','B'];
+const BASE = 48; // C3。伴奏として聞きやすい中音域に配置
+// コードの種類（すべて3和音。数字はルートからの音程の差＝半音の数）
+const qualities = [
+  { name:'メジャー', suffix:'',     iv:[0,4,7], color:'#f4f4f4' },
+  { name:'マイナー', suffix:'m',    iv:[0,3,7], color:'#8fa6c8' },
+  { name:'dim',      suffix:'dim',  iv:[0,3,6], color:'#c88f8f' },
+  { name:'aug',      suffix:'aug',  iv:[0,4,8], color:'#c8b88f' },
+  { name:'sus4',     suffix:'sus4', iv:[0,5,7], color:'#8fc8a0' },
+  { name:'sus2',     suffix:'sus2', iv:[0,2,7], color:'#b08fc8' },
+];
+
+// MIDIノート番号 → 周波数(Hz)
+function noteToFreq(note) { return 440 * Math.pow(2, (note - 69) / 12); }
+
+// 鳴っているコードを管理（マスごとに独立管理し、和音が混ざっても安全に止められる）
+const activeChords = {};
+
+// ===== コードを鳴らす =====
+function playChord(id, midiNotes) {
+  initAudio();
+  if (audioCtx.state === 'suspended') audioCtx.resume();
+  if (activeChords[id]) return;
+
+  const inst = instruments[currentInst];
+  const octaveShift = inst.octave || 0;
+  const now = audioCtx.currentTime;
+
+  // このコード全体の音量（3音重なるので少し下げてクリップ＝音割れを防ぐ）
+  const chordGain = audioCtx.createGain();
+  chordGain.gain.value = 0.4;
+  chordGain.connect(masterGain);
+
+  const voices = [];
+  midiNotes.forEach((note, vi) => {
+    const t0 = now + vi * 0.014; // ほんの少しずつ鳴らして「ジャラン」と弾いた感じに（ストラム）
+    const freq = noteToFreq(note + octaveShift * 12);
+
+    const noteGain = audioCtx.createGain();
+    noteGain.connect(chordGain);
+
+    const oscs = [];
+    inst.partials.forEach(p => {
+      const osc = audioCtx.createOscillator();
+      osc.type = p.type;
+      osc.frequency.value = freq * p.ratio;
+      const g = audioCtx.createGain();
+      g.gain.value = p.gain;
+      osc.connect(g);
+      g.connect(noteGain);
+      osc.start(t0);
+      oscs.push(osc);
+    });
+
+    // 1音ごとの音の輪郭（ADSR）
+    const peak = 0.9;
+    noteGain.gain.setValueAtTime(0, t0);
+    noteGain.gain.linearRampToValueAtTime(peak, t0 + inst.attack);
+    if (inst.sustaining) {
+      noteGain.gain.linearRampToValueAtTime(inst.sustain, t0 + inst.attack + inst.decay);
+    } else {
+      noteGain.gain.linearRampToValueAtTime(0.0001, t0 + inst.attack + inst.decay);
+    }
+    voices.push({ oscs, noteGain });
+  });
+
+  activeChords[id] = { voices, inst };
+  highlightChord(id, true);
+}
+
+// ===== コードを止める =====
+// releaseTime を渡すと、その秒数をかけて音を消す（指定なしは楽器ごとの標準）
+function stopChord(id, releaseTime) {
+  const active = activeChords[id];
+  if (!active) return;
+  const now = audioCtx.currentTime;
+  const { voices, inst } = active;
+  const rel = (releaseTime != null) ? releaseTime : inst.release;
+  voices.forEach(({ oscs, noteGain }) => {
+    noteGain.gain.cancelScheduledValues(now);
+    noteGain.gain.setValueAtTime(noteGain.gain.value, now);
+    noteGain.gain.linearRampToValueAtTime(0.0001, now + rel);
+    oscs.forEach(osc => { try { osc.stop(now + rel + 0.05); } catch(e){} });
+  });
+  delete activeChords[id];
+  highlightChord(id, false);
+}
+
+// コードを保持OFFのとき、離したあとに余韻を残す長さ（秒）。大きいほど長く伸びる。
+const RELEASE_TAIL = 0.9;
+
+// 押されたマスの見た目を変える
+function highlightChord(id, on) {
+  const el = document.querySelector(`.chord-cell[data-id="${id}"]`);
+  if (el) el.classList.toggle('pressed', on);
+}
+
+// ===== コード盤を作る =====
+const pad = document.getElementById('chordpad');
+let latch = false;          // ON＝次のコードを押すまで鳴らし続ける
+let latchedId = null;
+
+// 押す・離すの共通処理（マウスとキーボードの両方から呼ぶ）
+function pressChord(id, notes) {
+  initAudio();
+  if (latch) {
+    if (latchedId) stopChord(latchedId); // 前のコードを止めてから
+    playChord(id, notes);
+    latchedId = id;
+  } else {
+    playChord(id, notes);
+  }
+}
+function releasePress(id) { if (!latch) stopChord(id, RELEASE_TAIL); }
+
+// ===== 選択カーソル（クリック＆十字キーで操作） =====
+let selRoot = 0;          // 今選ばれているルート音（横位置：0＝C）
+let selQuality = 0;       // 今選ばれているコードの種類（縦位置：0＝メジャー）
+let navHeldId = null;     // 十字キーで鳴らし中のコード（保持OFFのとき用）
+
+// 選ばれているマスを枠で示し、左端の種類ラベルも今の行を強調する
+function updateSelectionUI() {
+  const id = `${selRoot}-${selQuality}`;
+  document.querySelectorAll('.chord-cell').forEach(c => {
+    c.classList.toggle('selected', c.dataset.id === id);
+  });
+  document.querySelectorAll('.qual-label').forEach(h => {
+    h.classList.toggle('qsel', parseInt(h.dataset.q) === selQuality);
+  });
+}
+
+// マスを選び直す（クリック時に呼ぶ）。カーソルだけ動かす。
+function setSelection(ri, qi) {
+  selRoot = ri;
+  selQuality = qi;
+  updateSelectionUI();
+}
+
+// 十字キーでカーソルを動かして、その先のコードを鳴らす
+function moveSelection(dr, dq) {
+  selRoot = Math.min(ROOTS.length - 1, Math.max(0, selRoot + dr));
+  selQuality = Math.min(qualities.length - 1, Math.max(0, selQuality + dq));
+  updateSelectionUI();
+
+  const id = `${selRoot}-${selQuality}`;
+  const notes = qualities[selQuality].iv.map(iv => BASE + selRoot + iv);
+  if (latch) {
+    if (latchedId) stopChord(latchedId);
+    playChord(id, notes);
+    latchedId = id;
+  } else {
+    if (navHeldId) stopChord(navHeldId, RELEASE_TAIL); // 直前に鳴らしたコードを余韻を残して止める
+    playChord(id, notes);
+    navHeldId = id;
+  }
+}
+
+function buildPad() {
+  // 横＝ルート音12種、縦＝コードの種類。左端の1列はコードの種類のラベル。
+  pad.style.gridTemplateColumns = `var(--rootcol) repeat(${ROOTS.length}, 1fr)`;
+  pad.innerHTML = '';
+
+  // 1行目：見出し（左上の角は空欄＋ルート音C〜Bを並べる）
+  const corner = document.createElement('div');
+  pad.appendChild(corner);
+  ROOTS.forEach(r => {
+    const h = document.createElement('div');
+    h.className = 'root-head';
+    h.textContent = r;
+    pad.appendChild(h);
+  });
+
+  // 2行目以降：各コードの種類の行
+  qualities.forEach((q, qi) => {
+    const qLabel = document.createElement('div');
+    qLabel.className = 'qual-label' + (qi === selQuality ? ' qsel' : '');
+    qLabel.dataset.q = qi;
+    qLabel.innerHTML = `<span class="swatch" style="background:${q.color}"></span><span class="qname">${q.name}</span>`;
+    pad.appendChild(qLabel);
+
+    ROOTS.forEach((r, ri) => {
+      const id = `${ri}-${qi}`;
+      const rootMidi = BASE + ri;
+      const notes = q.iv.map(iv => rootMidi + iv);
+
+      const btn = document.createElement('button');
+      btn.className = 'chord-cell';
+      btn.style.setProperty('--c', q.color);
+      btn.dataset.id = id;
+      // コード名＋（メジャー/マイナー行なら）対応するキーボードのキーを表示
+      const kk = keyForCell(ri, qi);
+      btn.innerHTML = `<span class="cell-name">${r + q.suffix}</span>` +
+        (kk ? `<span class="cell-key">${displayKey(kk)}</span>` : '');
+
+      // 押す＝鳴らす／離す＝止める（保持ONのときは押すたびに切り替え）
+      btn.addEventListener('pointerdown', e => { e.preventDefault(); setSelection(ri, qi); pressChord(id, notes); });
+      const release = () => releasePress(id);
+      btn.addEventListener('pointerup', release);
+      btn.addEventListener('pointercancel', release);
+      btn.addEventListener('pointerleave', release);
+
+      pad.appendChild(btn);
+    });
+  });
+}
+
+// ===== 音色ボタンを作る =====
+const instDiv = document.getElementById('instruments');
+instruments.forEach((inst, i) => {
+  const btn = document.createElement('div');
+  btn.className = 'inst-btn' + (i === 0 ? ' active' : '');
+  btn.innerHTML = `<span class="icon">${inst.icon}</span><span>${inst.name}</span>`;
+  btn.addEventListener('click', () => {
+    currentInst = i;
+    document.querySelectorAll('.inst-btn').forEach(b => b.classList.remove('active'));
+    btn.classList.add('active');
+    initAudio();
+  });
+  instDiv.appendChild(btn);
+});
+
+// ===== 音量スライダー =====
+document.getElementById('volume').addEventListener('input', e => {
+  if (masterGain) masterGain.gain.value = parseInt(e.target.value) / 100 * 0.4;
+});
+
+// ===== 「コードを保持」トグル =====
+const latchToggle = document.getElementById('latchToggle');
+latchToggle.addEventListener('click', () => {
+  latch = !latch;
+  latchToggle.textContent = latch ? 'ON' : 'OFF';
+  latchToggle.classList.toggle('on', latch);
+  // OFFに切り替えたら、保持中のコードは止める
+  if (!latch && latchedId) { stopChord(latchedId); latchedId = null; }
+});
+
+// ===== パソコンのキーボードで演奏 =====
+// 数字キー段（1〜=）＝12個のメジャーコード、QWERTY段（Q〜]）＝12個のマイナーコード。
+// 左から C, C#, D … B の順に並びます（押すだけでそのコードが鳴る）。
+const MAJOR_ROW = ['1','2','3','4','5','6','7','8','9','0','-','='];          // メジャー（種類0）
+const MINOR_ROW = ['q','w','e','r','t','y','u','i','o','p','[',']'];          // マイナー（種類1）
+const majorKeyMap = {}; MAJOR_ROW.forEach((k, ri) => majorKeyMap[k] = ri);
+const minorKeyMap = {}; MINOR_ROW.forEach((k, ri) => minorKeyMap[k] = ri);
+const pressedKeys = {};
+// マスに表示するキー名（小文字→大文字、記号はそのまま）
+function displayKey(k) { return k.toUpperCase(); }
+// ルート番号から対応キーを返す（マスの表示用）。種類0＝メジャー、1＝マイナーのみ。
+function keyForCell(ri, qi) {
+  if (qi === 0) return MAJOR_ROW[ri];
+  if (qi === 1) return MINOR_ROW[ri];
+  return null;
+}
+
+// 十字キー：左右＝ルート音、上下＝コードの種類
+const arrowMap = { arrowleft:[-1,0], arrowright:[1,0], arrowup:[0,-1], arrowdown:[0,1] };
+
+// キーからコードを割り出す（メジャー段／マイナー段）
+function chordFromKey(key) {
+  if (majorKeyMap.hasOwnProperty(key)) return { ri: majorKeyMap[key], qi: 0 };
+  if (minorKeyMap.hasOwnProperty(key)) return { ri: minorKeyMap[key], qi: 1 };
+  return null;
+}
+
+window.addEventListener('keydown', e => {
+  const key = e.key.toLowerCase();
+  // 十字キーでカーソルを動かして発音
+  if (arrowMap.hasOwnProperty(key)) {
+    e.preventDefault();        // ページが上下にスクロールしないように
+    if (e.repeat) return;      // 押しっぱなしでの連続移動はしない
+    const [dr, dq] = arrowMap[key];
+    moveSelection(dr, dq);
+    return;
+  }
+  // メジャー（数字段）／マイナー（QWERTY段）のコードを鳴らす
+  if (e.repeat) return;
+  const c = chordFromKey(key);
+  if (c && !pressedKeys[key]) {
+    pressedKeys[key] = true;
+    setSelection(c.ri, c.qi);            // 選択カーソルもそこへ移動
+    const id = `${c.ri}-${c.qi}`;
+    const notes = qualities[c.qi].iv.map(iv => BASE + c.ri + iv);
+    pressChord(id, notes);
+  }
+});
+window.addEventListener('keyup', e => {
+  const key = e.key.toLowerCase();
+  // 十字キーを離したらコードを止める（保持ONのときは止めない）
+  if (arrowMap.hasOwnProperty(key)) {
+    if (!latch && navHeldId) { stopChord(navHeldId, RELEASE_TAIL); navHeldId = null; }
+    return;
+  }
+  const c = chordFromKey(key);
+  if (c) {
+    pressedKeys[key] = false;
+    releasePress(`${c.ri}-${c.qi}`);
+  }
+});
+
+// ===== リズムマシン =====
+// ドラム音（キック・スネア・ハイハット）はファイルを使わずその場で合成します。
+let drumGain = null;
+let noiseBuffer = null;
+
+function ensureDrumBus() {
+  initAudio();
+  if (!drumGain) {
+    drumGain = audioCtx.createGain();
+    drumGain.gain.value = parseInt(document.getElementById('drumVol').value) / 100;
+    drumGain.connect(masterGain);
+  }
+}
+// スネア・ハイハット用のノイズ（ザーという音）を1回だけ作る
+function getNoiseBuffer() {
+  if (!noiseBuffer) {
+    const len = Math.floor(audioCtx.sampleRate * 0.5);
+    noiseBuffer = audioCtx.createBuffer(1, len, audioCtx.sampleRate);
+    const data = noiseBuffer.getChannelData(0);
+    for (let i = 0; i < len; i++) data[i] = Math.random() * 2 - 1;
+  }
+  return noiseBuffer;
+}
+// キック（バスドラム）：低い音を一瞬で鳴らしてストンと落とす
+function playKick(time) {
+  const osc = audioCtx.createOscillator();
+  const g = audioCtx.createGain();
+  osc.frequency.setValueAtTime(135, time);
+  osc.frequency.exponentialRampToValueAtTime(48, time + 0.12);
+  g.gain.setValueAtTime(1.0, time);
+  g.gain.exponentialRampToValueAtTime(0.001, time + 0.35);
+  osc.connect(g); g.connect(drumGain);
+  osc.start(time); osc.stop(time + 0.4);
+}
+// スネア：高めのノイズ＋胴鳴りのトーン
+function playSnare(time) {
+  const noise = audioCtx.createBufferSource();
+  noise.buffer = getNoiseBuffer();
+  const hp = audioCtx.createBiquadFilter();
+  hp.type = 'highpass'; hp.frequency.value = 1500;
+  const ng = audioCtx.createGain();
+  ng.gain.setValueAtTime(0.8, time);
+  ng.gain.exponentialRampToValueAtTime(0.001, time + 0.18);
+  noise.connect(hp); hp.connect(ng); ng.connect(drumGain);
+  noise.start(time); noise.stop(time + 0.2);
+
+  const osc = audioCtx.createOscillator();
+  osc.type = 'triangle'; osc.frequency.setValueAtTime(185, time);
+  const og = audioCtx.createGain();
+  og.gain.setValueAtTime(0.5, time);
+  og.gain.exponentialRampToValueAtTime(0.001, time + 0.12);
+  osc.connect(og); og.connect(drumGain);
+  osc.start(time); osc.stop(time + 0.14);
+}
+// ハイハット：とても短い高音ノイズ「チッ」
+function playHat(time) {
+  const noise = audioCtx.createBufferSource();
+  noise.buffer = getNoiseBuffer();
+  const hp = audioCtx.createBiquadFilter();
+  hp.type = 'highpass'; hp.frequency.value = 7000;
+  const g = audioCtx.createGain();
+  g.gain.setValueAtTime(0.35, time);
+  g.gain.exponentialRampToValueAtTime(0.001, time + 0.05);
+  noise.connect(hp); hp.connect(g); g.connect(drumGain);
+  noise.start(time); noise.stop(time + 0.07);
+}
+
+// タム：フィル（おかず）用の太鼓。音程を下げながら「ドゥン」と鳴らす
+function playTom(time, freq) {
+  const osc = audioCtx.createOscillator();
+  const g = audioCtx.createGain();
+  osc.type = 'sine';
+  osc.frequency.setValueAtTime(freq, time);
+  osc.frequency.exponentialRampToValueAtTime(freq * 0.6, time + 0.2);
+  g.gain.setValueAtTime(0.9, time);
+  g.gain.exponentialRampToValueAtTime(0.001, time + 0.3);
+  osc.connect(g); g.connect(drumGain);
+  osc.start(time); osc.stop(time + 0.32);
+}
+
+// リズムパターン（1小節＝16ステップ。数字はどのステップで鳴らすか）
+const rhythmPatterns = [
+  { name:'4ビート',  kick:[0,8],  snare:[4,12], hat:[0,4,8,12] },
+  { name:'8ビート',  kick:[0,8],  snare:[4,12], hat:[0,2,4,6,8,10,12,14] },
+  { name:'16ビート', kick:[0,8],  snare:[4,12], hat:[0,1,2,3,4,5,6,7,8,9,10,11,12,13,14,15] },
+];
+let currentPattern = 1;   // 初期は8ビート
+
+// フィル（おかず）：4小節に1回、この1小節だけ差し替える。
+// 前半は通常どおり刻み、後半（3〜4拍目）はスネア＋タム回しで盛り上げる。
+const FILL = {
+  kick:  [0],
+  hat:   [0, 2, 4, 6],
+  snare: [8, 9],
+  toms:  { 10: 320, 11: 320, 12: 240, 13: 240, 14: 170, 15: 170 },  // ステップ→音程（下降）
+};
+const FILL_EVERY = 4;     // 何小節に1回フィルを入れるか
+
+// ===== 先読みスケジューラ（正確なタイミングで鳴らす仕組み） =====
+let isPlaying = false, absStep = 0, nextNoteTime = 0, schedulerTimer = null;
+let bpm = 100;
+const LOOKAHEAD = 25;        // ミリ秒ごとに先の予定を確認
+const SCHEDULE_AHEAD = 0.1;  // 0.1秒先まで予約しておく
+const notesInQueue = [];
+
+function stepDur() { return (60 / bpm) / 4; }  // 16分音符1個の長さ（秒）
+
+function scheduleStep(step, time, isFill) {
+  if (isFill) {
+    // フィルの小節だけ別パターンで鳴らす
+    if (FILL.kick.includes(step))  playKick(time);
+    if (FILL.snare.includes(step)) playSnare(time);
+    if (FILL.hat.includes(step))   playHat(time);
+    if (FILL.toms[step])           playTom(time, FILL.toms[step]);
+    return;
+  }
+  const p = rhythmPatterns[currentPattern];
+  if (p.kick.includes(step))  playKick(time);
+  if (p.snare.includes(step)) playSnare(time);
+  if (p.hat.includes(step))   playHat(time);
+}
+function scheduler() {
+  while (nextNoteTime < audioCtx.currentTime + SCHEDULE_AHEAD) {
+    const stepInBar = absStep % 16;
+    const bar = Math.floor(absStep / 16);
+    const isFill = (bar % FILL_EVERY === FILL_EVERY - 1);  // 4小節ごとの最後の小節
+    scheduleStep(stepInBar, nextNoteTime, isFill);
+    notesInQueue.push({ step: stepInBar, time: nextNoteTime, fill: isFill });
+    nextNoteTime += stepDur();
+    absStep++;
+  }
+}
+function startRhythm() {
+  ensureDrumBus();
+  if (audioCtx.state === 'suspended') audioCtx.resume();
+  isPlaying = true;
+  absStep = 0;
+  lastStepDrawn = -1;
+  nextNoteTime = audioCtx.currentTime + 0.06;
+  schedulerTimer = setInterval(scheduler, LOOKAHEAD);
+  requestAnimationFrame(draw);
+}
+function stopRhythm() {
+  isPlaying = false;
+  clearInterval(schedulerTimer); schedulerTimer = null;
+  notesInQueue.length = 0;
+  document.querySelectorAll('.step').forEach(s => s.classList.remove('on', 'fill'));
+}
+
+// 今鳴っているステップのランプを光らせる（画面表示用）
+let lastStepDrawn = -1;
+function draw() {
+  if (!isPlaying) return;
+  const now = audioCtx.currentTime;
+  let step = lastStepDrawn, fill = false, changed = false;
+  while (notesInQueue.length && notesInQueue[0].time < now) {
+    step = notesInQueue[0].step;
+    fill = notesInQueue[0].fill;
+    notesInQueue.shift();
+    changed = true;
+  }
+  if (changed && step !== lastStepDrawn) {
+    lastStepDrawn = step;
+    const cells = document.querySelectorAll('.step');
+    cells.forEach((c, i) => {
+      c.classList.toggle('on', i === step);
+      c.classList.toggle('fill', i === step && fill);  // フィル中は色を変える
+    });
+  }
+  requestAnimationFrame(draw);
+}
+
+// ステップ表示（16個のランプ）を作る
+const stepsDiv = document.getElementById('steps');
+function buildSteps() {
+  stepsDiv.innerHTML = '';
+  for (let i = 0; i < 16; i++) {
+    const s = document.createElement('div');
+    s.className = 'step' + (i % 4 === 0 ? ' beat' : '');
+    stepsDiv.appendChild(s);
+  }
+}
+
+// パターン選択ボタンを作る
+const rPatDiv = document.getElementById('rPatterns');
+function buildPatternButtons() {
+  rPatDiv.innerHTML = '';
+  rhythmPatterns.forEach((p, i) => {
+    const b = document.createElement('button');
+    b.className = 'r-pat' + (i === currentPattern ? ' active' : '');
+    b.textContent = p.name;
+    b.addEventListener('click', () => {
+      currentPattern = i;
+      document.querySelectorAll('.r-pat').forEach(x => x.classList.remove('active'));
+      b.classList.add('active');
+    });
+    rPatDiv.appendChild(b);
+  });
+}
+
+// スタート／ストップ
+const rhythmToggle = document.getElementById('rhythmToggle');
+rhythmToggle.addEventListener('click', () => {
+  if (isPlaying) {
+    stopRhythm();
+    rhythmToggle.textContent = '▶ スタート';
+    rhythmToggle.classList.remove('playing');
+  } else {
+    startRhythm();
+    rhythmToggle.textContent = '■ ストップ';
+    rhythmToggle.classList.add('playing');
+  }
+});
+
+// BPM（テンポ）の設定。数値・スライダー・＋/−ボタンを連動。演奏中でも即反映。
+const bpmNum = document.getElementById('bpmNum');
+const bpmRange = document.getElementById('bpmRange');
+function setBpm(v) {
+  v = Math.round(v);
+  if (isNaN(v)) v = 100;
+  v = Math.min(240, Math.max(40, v));
+  bpm = v;
+  bpmNum.value = v;
+  bpmRange.value = v;
+}
+bpmRange.addEventListener('input', () => setBpm(parseInt(bpmRange.value)));
+bpmNum.addEventListener('change', () => setBpm(parseInt(bpmNum.value)));
+document.getElementById('bpmUp').addEventListener('click', () => setBpm(bpm + 1));
+document.getElementById('bpmDown').addEventListener('click', () => setBpm(bpm - 1));
+document.getElementById('drumVol').addEventListener('input', e => {
+  if (drumGain) drumGain.gain.value = parseInt(e.target.value) / 100;
+});
+
+// ===== 起動 =====
+buildPad();
+updateSelectionUI();   // 最初は C メジャーを選択状態に
+buildSteps();
+buildPatternButtons();
+setBpm(100);
+</script>
+</body>
+</html>
